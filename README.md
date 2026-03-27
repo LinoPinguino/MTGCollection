@@ -30,7 +30,7 @@ How to Implement the Database using Visual Studio Code (Windows and pgAdmin):
 
 2.  Open the repository in Visual Studio Code, then open the VS Code terminal.
 
-3.  In the terminal, create a new shell by clicking the dropdown list next to '+' on the top-right corner of the terminal. 
+3.  In the terminal, create a new shell by clicking the dropdown list, called 'Launch Profile', next to '+' on the top-right corner of the terminal. 
     You should see 'Git Bash'. Click 'Git Bash'. This should create a new bash shell.
 
 4.  In the 'Git Bash' terminal, type 'ls' and make sure you are in the repository.
