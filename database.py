@@ -43,10 +43,10 @@ with open("card.csv", newline='', encoding='utf-8') as csvfile:
         """, (
             line["oracle_id"],
             line["name"],
-            line.get("type_line"),
-            line.get("mana_cost"),
-            line.get("oracle_text"),
-            float(line["mana_value"]) if line["mana_value"] else None
+            line["type_line"],
+            line["mana_cost"],
+            line["oracle_text"],
+            line["mana_value"]
         ))
 
 # Insert data into tables from printing.csv
@@ -60,10 +60,10 @@ with open("printing.csv", newline='', encoding='utf-8') as csvfile:
             line["printing_id"],
             line["oracle_id"],
             line["set_code"],
-            line.get("collector_number"),
-            line.get("rarity"),
-            line.get("artist"),
-            line.get("image_url")
+            line["collector_number"],
+            line["rarity"],
+            line["artist"],
+            line["image_url"]
         ))
 
 
