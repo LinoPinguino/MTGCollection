@@ -1,0 +1,2 @@
+# MTGCollection
+MTG Collection Tracker
