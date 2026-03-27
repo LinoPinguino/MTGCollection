@@ -24,7 +24,7 @@ organize and manage their decks. Additionally we would like it if others could
 view other people's decks.
 
 
-How to Implement using Visual Studio Code (Windows and pgAdmin):
+How to Implement the Database using Visual Studio Code (Windows and pgAdmin):
 1.  Download Git Bash
     https://git-scm.com/install/windows
 
