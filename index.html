@@ -210,6 +210,28 @@
     </div>
   </template>
 
+  <div id="addToDeckModal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="addToDeckTitle">
+    <div class="modal-backdrop" data-action="close-add-to-deck"></div>
+    <div class="modal-dialog">
+      <h3 id="addToDeckTitle">Add card to deck</h3>
+      <p id="addToDeckCardName" class="muted"></p>
+      <form id="addToDeckForm" class="inline-form">
+        <label>
+          Deck
+          <select id="addToDeckSelect" required></select>
+        </label>
+        <label>
+          Quantity
+          <input id="addToDeckQty" type="number" min="1" step="1" value="1" required />
+        </label>
+        <div class="modal-actions">
+          <button type="button" class="secondary" data-action="close-add-to-deck">Cancel</button>
+          <button type="submit">Add to Deck</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
   <script src="app.js"></script>
 </body>
 </html>

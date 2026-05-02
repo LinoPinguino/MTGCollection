@@ -39,7 +39,14 @@ const els = {
   deckCards: document.getElementById("deckCards"),
   loadPublicDecksBtn: document.getElementById("loadPublicDecksBtn"),
   publicDeckList: document.getElementById("publicDeckList"),
+  addToDeckModal: document.getElementById("addToDeckModal"),
+  addToDeckForm: document.getElementById("addToDeckForm"),
+  addToDeckSelect: document.getElementById("addToDeckSelect"),
+  addToDeckQty: document.getElementById("addToDeckQty"),
+  addToDeckCardName: document.getElementById("addToDeckCardName"),
 };
+
+const addToDeckPending = { printingId: null };
 
 function showStatus(message, type = "success") {
   els.status.textContent = message;
@@ -452,17 +459,73 @@ function renderManaCurve(cards) {
 }
 
 async function addCardToDeck(printingId) {
-  if (!requireDeck()) return;
-  const qty = Number(prompt("How many copies should be in the selected deck?", "1"));
-  if (!Number.isFinite(qty) || qty <= 0) return;
+  if (!state.currentUser) {
+    showStatus("Log in to add cards to a deck.", "error");
+    return;
+  }
+
+  if (!state.decks.length) {
+    try {
+      await loadDecks();
+    } catch (_) { /* loadDecks already surfaces errors */ }
+  }
+
+  if (!state.decks.length) {
+    showStatus("Create a deck first.", "error");
+    setActiveView("decksView");
+    return;
+  }
+
+  openAddToDeckModal(printingId);
+}
+
+function openAddToDeckModal(printingId) {
+  addToDeckPending.printingId = printingId;
+
+  els.addToDeckSelect.innerHTML = state.decks
+    .map(deck => `<option value="${escapeHtml(deck.deck_id)}">${escapeHtml(deck.deck_name)}${deck.deck_format ? ` (${escapeHtml(deck.deck_format)})` : ""}</option>`)
+    .join("");
+
+  if (state.selectedDeckId && state.decks.some(d => String(d.deck_id) === String(state.selectedDeckId))) {
+    els.addToDeckSelect.value = String(state.selectedDeckId);
+  }
+
+  const card = state.cards.find(c => String(c.printing_id) === String(printingId));
+  els.addToDeckCardName.textContent = card?.name ? `Card: ${card.name}` : "";
+
+  els.addToDeckQty.value = "1";
+  els.addToDeckModal.classList.remove("hidden");
+  els.addToDeckSelect.focus();
+}
+
+function closeAddToDeckModal() {
+  els.addToDeckModal.classList.add("hidden");
+  addToDeckPending.printingId = null;
+}
+
+async function submitAddToDeck(event) {
+  event.preventDefault();
+  const printingId = addToDeckPending.printingId;
+  if (!printingId) return;
+
+  const deckId = els.addToDeckSelect.value;
+  const qty = Number(els.addToDeckQty.value);
+  if (!deckId || !Number.isFinite(qty) || qty <= 0) {
+    showStatus("Pick a deck and a positive quantity.", "error");
+    return;
+  }
 
   try {
-    await apiFetch(`/decks/${encodeURIComponent(state.selectedDeckId)}/cards`, {
+    await apiFetch(`/decks/${encodeURIComponent(deckId)}/cards`, {
       method: "POST",
       body: JSON.stringify({ printing_id: printingId, qty }),
     });
     showStatus("Card added to deck.");
-    viewDeck(state.selectedDeckId);
+    state.selectedDeckId = String(deckId);
+    closeAddToDeckModal();
+    if (document.getElementById("decksView").classList.contains("active")) {
+      viewDeck(deckId);
+    }
   } catch (error) {
     showStatus(error.message, "error");
   }
@@ -580,6 +643,7 @@ function handleDocumentClick(event) {
     "update-deck-card": () => updateDeckCard(printingId),
     "remove-deck-card": () => removeDeckCard(printingId),
     "view-public-deck": () => viewDeck(deckId, true),
+    "close-add-to-deck": () => closeAddToDeckModal(),
   };
 
   actions[action]?.();
@@ -596,7 +660,13 @@ function bindEvents() {
   els.loadDecksBtn.addEventListener("click", loadDecks);
   els.createDeckForm.addEventListener("submit", createDeck);
   els.loadPublicDecksBtn.addEventListener("click", loadPublicDecks);
+  els.addToDeckForm.addEventListener("submit", submitAddToDeck);
   document.addEventListener("click", handleDocumentClick);
+  document.addEventListener("keydown", event => {
+    if (event.key === "Escape" && !els.addToDeckModal.classList.contains("hidden")) {
+      closeAddToDeckModal();
+    }
+  });
 }
 
 async function init() {
