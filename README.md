@@ -139,8 +139,3 @@ is just "point at Neon and re-run":
 3. Run `python3 database.py`. This creates the schema and loads all card data
    into Neon.
 4. Run `python3 app.py` to verify the backend connects.
-
-If you ever paste a Neon connection string somewhere public (chat, screenshot,
-commit), rotate the password from the Neon console immediately — the role
-password is the only credential protecting the database.
-
