@@ -1,14 +1,14 @@
-import requests
-import psycopg2
+import os
 import csv
 
-# Connect to database
-conn = psycopg2.connect(
-    host="localhost",
-    database="Scryfall",
-    user="postgres",
-    password="1234",
-    port=5432
+import psycopg
+
+conn = psycopg.connect(
+    host=os.environ.get("PGHOST", "localhost"),
+    dbname=os.environ.get("PGDATABASE", "Scryfall"),
+    user=os.environ.get("PGUSER", "postgres"),
+    password=os.environ.get("PGPASSWORD", "postgres"),
+    port=int(os.environ.get("PGPORT", "5432")),
 )
 
 cur = conn.cursor()

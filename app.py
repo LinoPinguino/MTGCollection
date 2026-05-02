@@ -1,23 +1,32 @@
-from datetime import date, datetime
+import os
+import secrets
+from datetime import date, datetime, timedelta
 from decimal import Decimal
+from functools import wraps
 
-import psycopg2
-import psycopg2.extras
-from flask import Flask, jsonify, request
-from flask_cors import CORS
-from werkzeug.security import generate_password_hash
+import psycopg
+from psycopg.rows import dict_row
+from flask import Flask, jsonify, request, session, send_from_directory
+from werkzeug.security import generate_password_hash, check_password_hash
 
 
-app = Flask(__name__)
-CORS(app)
+BASE_DIR = os.path.dirname(os.path.abspath(__file__))
+
+app = Flask(__name__, static_folder=None)
+app.secret_key = os.environ.get("FLASK_SECRET_KEY") or secrets.token_hex(32)
+app.config.update(
+    SESSION_COOKIE_HTTPONLY=True,
+    SESSION_COOKIE_SAMESITE="Lax",
+    PERMANENT_SESSION_LIFETIME=timedelta(days=14),
+)
 
 
 DB_CONFIG = {
-    "host": "localhost",
-    "database": "Scryfall",
-    "user": "postgres",
-    "password": "postgres", #Switch password to 1234 if you want to match other docs.
-    "port": 5432,
+    "host": os.environ.get("PGHOST", "localhost"),
+    "dbname": os.environ.get("PGDATABASE", "Scryfall"),
+    "user": os.environ.get("PGUSER", "postgres"),
+    "password": os.environ.get("PGPASSWORD", "postgres"),
+    "port": int(os.environ.get("PGPORT", "5432")),
 }
 
 
@@ -44,10 +53,10 @@ def json_response(data, status=200):
 def run_query(sql, params=None, fetch="all", commit=False):
     params = params or []
 
-    conn = psycopg2.connect(**DB_CONFIG)
+    conn = psycopg.connect(**DB_CONFIG, row_factory=dict_row)
 
     try:
-        with conn.cursor(cursor_factory=psycopg2.extras.RealDictCursor) as cur:
+        with conn.cursor() as cur:
             cur.execute(sql, params)
 
             result = None
@@ -70,9 +79,53 @@ def run_query(sql, params=None, fetch="all", commit=False):
         conn.close()
 
 
+def login_required(view):
+    @wraps(view)
+    def wrapped(*args, **kwargs):
+        if not session.get("user_id"):
+            return json_response({"error": "Authentication required"}, 401)
+        return view(*args, **kwargs)
+    return wrapped
+
+
+def current_user_id():
+    return session.get("user_id")
+
+
+def assert_deck_access(deck_id, user_id):
+    row = run_query(
+        "SELECT user_id FROM deck WHERE deck_id = %s;",
+        [deck_id], fetch="one",
+    )
+    if not row:
+        return json_response({"error": "Deck not found"}, 404)
+    if row["user_id"] != user_id:
+        return json_response({"error": "Forbidden"}, 403)
+    return None
+
+
 @app.errorhandler(Exception)
 def handle_error(error):
     return json_response({"error": str(error)}, 400)
+
+
+# ------------------------------------------------------------
+# STATIC FRONTEND
+# ------------------------------------------------------------
+
+_STATIC_FILES = {"index.html", "app.js", "styles.css"}
+
+
+@app.get("/")
+def serve_index():
+    return send_from_directory(BASE_DIR, "index.html")
+
+
+@app.get("/<path:filename>")
+def serve_static(filename):
+    if filename in _STATIC_FILES:
+        return send_from_directory(BASE_DIR, filename)
+    return json_response({"error": "Not found"}, 404)
 
 
 @app.get("/api/health")
@@ -81,44 +134,97 @@ def health():
 
 
 # ------------------------------------------------------------
-# USERS
+# AUTH
 # ------------------------------------------------------------
 
-@app.get("/api/users")
-def get_users():
-    users = run_query("""
-        SELECT user_id, username, email
-        FROM app_user
-        ORDER BY user_id;
-    """)
-
-    return json_response({"users": users})
-
-
-@app.post("/api/users")
-def create_user():
+@app.post("/api/register")
+def register():
     data = request.get_json() or {}
 
-    username = data.get("username")
-    email = data.get("email")
-    password = data.get("password") or data.get("password_hash") or "demo_password"
+    username = (data.get("username") or "").strip()
+    email = (data.get("email") or "").strip().lower()
+    password = data.get("password") or ""
 
-    if not username or not email:
-        return json_response({"error": "username and email are required"}, 400)
+    if not username or not email or not password:
+        return json_response({"error": "username, email, and password are required"}, 400)
 
-    password_hash = generate_password_hash(password)
+    if len(password) < 6:
+        return json_response({"error": "password must be at least 6 characters"}, 400)
+
+    existing = run_query(
+        "SELECT 1 FROM app_user WHERE username = %s OR email = %s;",
+        [username, email], fetch="one",
+    )
+    if existing:
+        return json_response({"error": "username or email already in use"}, 409)
 
     user = run_query("""
         INSERT INTO app_user (username, email, password_hash)
         VALUES (%s, %s, %s)
         RETURNING user_id, username, email;
-    """, [username, email, password_hash], fetch="one", commit=True)
+    """, [username, email, generate_password_hash(password)], fetch="one", commit=True)
 
+    session.permanent = True
+    session["user_id"] = user["user_id"]
+    session["username"] = user["username"]
     return json_response(user, 201)
 
 
+@app.post("/api/login")
+def login():
+    data = request.get_json() or {}
+
+    identifier = (data.get("username") or data.get("email") or "").strip()
+    password = data.get("password") or ""
+
+    if not identifier or not password:
+        return json_response({"error": "username/email and password are required"}, 400)
+
+    row = run_query("""
+        SELECT user_id, username, email, password_hash
+        FROM app_user
+        WHERE username = %s OR email = %s
+        LIMIT 1;
+    """, [identifier, identifier.lower()], fetch="one")
+
+    if not row or not check_password_hash(row["password_hash"], password):
+        return json_response({"error": "invalid username or password"}, 401)
+
+    session.permanent = True
+    session["user_id"] = row["user_id"]
+    session["username"] = row["username"]
+    return json_response({
+        "user_id": row["user_id"],
+        "username": row["username"],
+        "email": row["email"],
+    })
+
+
+@app.post("/api/logout")
+def logout():
+    session.clear()
+    return json_response({"message": "logged out"})
+
+
+@app.get("/api/me")
+def me():
+    uid = session.get("user_id")
+    if not uid:
+        return json_response({"error": "Not authenticated"}, 401)
+
+    user = run_query(
+        "SELECT user_id, username, email FROM app_user WHERE user_id = %s;",
+        [uid], fetch="one",
+    )
+    if not user:
+        session.clear()
+        return json_response({"error": "Not authenticated"}, 401)
+
+    return json_response(user)
+
+
 # ------------------------------------------------------------
-# CARD SEARCH
+# CARD SEARCH (public)
 # ------------------------------------------------------------
 
 @app.get("/api/cards")
@@ -187,11 +293,9 @@ def get_cards():
 # ------------------------------------------------------------
 
 @app.get("/api/collection")
+@login_required
 def get_collection():
-    user_id = request.args.get("user_id")
-
-    if not user_id:
-        return json_response({"error": "user_id is required"}, 400)
+    user_id = current_user_id()
 
     collection = run_query("""
         SELECT
@@ -221,19 +325,19 @@ def get_collection():
 
 
 @app.post("/api/collection")
+@login_required
 def add_to_collection():
     data = request.get_json() or {}
 
-    user_id = data.get("user_id")
+    user_id = current_user_id()
     printing_id = data.get("printing_id")
     qty = int(data.get("qty", 1))
 
-    if not user_id or not printing_id:
-        return json_response({"error": "user_id and printing_id are required"}, 400)
+    if not printing_id:
+        return json_response({"error": "printing_id is required"}, 400)
 
     existing = run_query("""
-        SELECT qty
-        FROM owns
+        SELECT qty FROM owns
         WHERE user_id = %s AND printing_id = %s;
     """, [user_id, printing_id], fetch="one")
 
@@ -253,14 +357,15 @@ def add_to_collection():
 
 
 @app.put("/api/collection/<printing_id>")
+@login_required
 def update_collection_item(printing_id):
     data = request.get_json() or {}
 
-    user_id = data.get("user_id")
+    user_id = current_user_id()
     qty = data.get("qty")
 
-    if not user_id or qty is None:
-        return json_response({"error": "user_id and qty are required"}, 400)
+    if qty is None:
+        return json_response({"error": "qty is required"}, 400)
 
     run_query("""
         UPDATE owns
@@ -272,13 +377,9 @@ def update_collection_item(printing_id):
 
 
 @app.delete("/api/collection/<printing_id>")
+@login_required
 def delete_collection_item(printing_id):
-    data = request.get_json(silent=True) or {}
-
-    user_id = data.get("user_id") or request.args.get("user_id")
-
-    if not user_id:
-        return json_response({"error": "user_id is required"}, 400)
+    user_id = current_user_id()
 
     run_query("""
         DELETE FROM owns
@@ -293,11 +394,9 @@ def delete_collection_item(printing_id):
 # ------------------------------------------------------------
 
 @app.get("/api/decks")
+@login_required
 def get_decks():
-    user_id = request.args.get("user_id")
-
-    if not user_id:
-        return json_response({"error": "user_id is required"}, 400)
+    user_id = current_user_id()
 
     decks = run_query("""
         SELECT
@@ -317,15 +416,16 @@ def get_decks():
 
 
 @app.post("/api/decks")
+@login_required
 def create_deck():
     data = request.get_json() or {}
 
-    user_id = data.get("user_id")
-    deck_name = data.get("deck_name")
-    deck_format = data.get("deck_format") or "Casual"
+    user_id = current_user_id()
+    deck_name = (data.get("deck_name") or "").strip()
+    deck_format = (data.get("deck_format") or "Casual").strip() or "Casual"
 
-    if not user_id or not deck_name:
-        return json_response({"error": "user_id and deck_name are required"}, 400)
+    if not deck_name:
+        return json_response({"error": "deck_name is required"}, 400)
 
     deck = run_query("""
         INSERT INTO deck (user_id, deck_name, deck_format)
@@ -343,6 +443,7 @@ def get_deck_detail(deck_id):
             d.deck_name,
             d.deck_format,
             d.created_at,
+            d.user_id,
             u.username
         FROM deck d
         JOIN app_user u ON d.user_id = u.user_id
@@ -383,19 +484,23 @@ def get_deck_detail(deck_id):
 
 
 @app.get("/api/decks/<int:deck_id>")
+@login_required
 def get_deck(deck_id):
-    deck = get_deck_detail(deck_id)
+    err = assert_deck_access(deck_id, current_user_id())
+    if err:
+        return err
 
-    if not deck:
-        return json_response({"error": "Deck not found"}, 404)
-
-    return json_response(deck)
+    return json_response(get_deck_detail(deck_id))
 
 
 @app.put("/api/decks/<int:deck_id>")
+@login_required
 def update_deck(deck_id):
-    data = request.get_json() or {}
+    err = assert_deck_access(deck_id, current_user_id())
+    if err:
+        return err
 
+    data = request.get_json() or {}
     deck_name = data.get("deck_name")
     deck_format = data.get("deck_format")
 
@@ -404,31 +509,30 @@ def update_deck(deck_id):
 
     if deck_name and deck_format:
         run_query("""
-            UPDATE deck
-            SET deck_name = %s, deck_format = %s
+            UPDATE deck SET deck_name = %s, deck_format = %s
             WHERE deck_id = %s;
         """, [deck_name, deck_format, deck_id], fetch=None, commit=True)
     elif deck_name:
         run_query("""
-            UPDATE deck
-            SET deck_name = %s
-            WHERE deck_id = %s;
+            UPDATE deck SET deck_name = %s WHERE deck_id = %s;
         """, [deck_name, deck_id], fetch=None, commit=True)
     else:
         run_query("""
-            UPDATE deck
-            SET deck_format = %s
-            WHERE deck_id = %s;
+            UPDATE deck SET deck_format = %s WHERE deck_id = %s;
         """, [deck_format, deck_id], fetch=None, commit=True)
 
     return json_response({"message": "Deck updated"})
 
 
 @app.delete("/api/decks/<int:deck_id>")
+@login_required
 def delete_deck(deck_id):
+    err = assert_deck_access(deck_id, current_user_id())
+    if err:
+        return err
+
     run_query("""
-        DELETE FROM deck
-        WHERE deck_id = %s;
+        DELETE FROM deck WHERE deck_id = %s;
     """, [deck_id], fetch=None, commit=True)
 
     return json_response({"message": "Deck deleted"})
@@ -439,9 +543,13 @@ def delete_deck(deck_id):
 # ------------------------------------------------------------
 
 @app.post("/api/decks/<int:deck_id>/cards")
+@login_required
 def add_card_to_deck(deck_id):
-    data = request.get_json() or {}
+    err = assert_deck_access(deck_id, current_user_id())
+    if err:
+        return err
 
+    data = request.get_json() or {}
     printing_id = data.get("printing_id")
     qty = int(data.get("qty", 1))
 
@@ -449,8 +557,7 @@ def add_card_to_deck(deck_id):
         return json_response({"error": "printing_id is required"}, 400)
 
     existing = run_query("""
-        SELECT qty
-        FROM deck_contains
+        SELECT qty FROM deck_contains
         WHERE deck_id = %s AND printing_id = %s;
     """, [deck_id, printing_id], fetch="one")
 
@@ -470,9 +577,13 @@ def add_card_to_deck(deck_id):
 
 
 @app.put("/api/decks/<int:deck_id>/cards/<printing_id>")
+@login_required
 def update_deck_card(deck_id, printing_id):
-    data = request.get_json() or {}
+    err = assert_deck_access(deck_id, current_user_id())
+    if err:
+        return err
 
+    data = request.get_json() or {}
     qty = data.get("qty")
 
     if qty is None:
@@ -488,7 +599,12 @@ def update_deck_card(deck_id, printing_id):
 
 
 @app.delete("/api/decks/<int:deck_id>/cards/<printing_id>")
+@login_required
 def delete_deck_card(deck_id, printing_id):
+    err = assert_deck_access(deck_id, current_user_id())
+    if err:
+        return err
+
     run_query("""
         DELETE FROM deck_contains
         WHERE deck_id = %s AND printing_id = %s;
@@ -498,7 +614,7 @@ def delete_deck_card(deck_id, printing_id):
 
 
 # ------------------------------------------------------------
-# PUBLIC DECK BROWSING
+# PUBLIC DECK BROWSING (anyone)
 # ------------------------------------------------------------
 
 @app.get("/api/public-decks")
@@ -532,4 +648,4 @@ def get_public_deck(deck_id):
 
 
 if __name__ == "__main__":
-    app.run(debug=True, port=5000)
+    app.run(debug=True, port=int(os.environ.get("PORT", "5050")))
