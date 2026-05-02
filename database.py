@@ -2,14 +2,23 @@ import os
 import csv
 
 import psycopg
+from dotenv import load_dotenv
 
-conn = psycopg.connect(
-    host=os.environ.get("PGHOST", "localhost"),
-    dbname=os.environ.get("PGDATABASE", "Scryfall"),
-    user=os.environ.get("PGUSER", "postgres"),
-    password=os.environ.get("PGPASSWORD", "postgres"),
-    port=int(os.environ.get("PGPORT", "5432")),
-)
+load_dotenv()
+
+DATABASE_URL = os.environ.get("DATABASE_URL")
+
+if DATABASE_URL:
+    conn = psycopg.connect(DATABASE_URL)
+else:
+    conn = psycopg.connect(
+        host=os.environ.get("PGHOST", "localhost"),
+        dbname=os.environ.get("PGDATABASE", "Scryfall"),
+        user=os.environ.get("PGUSER", "postgres"),
+        password=os.environ.get("PGPASSWORD", "postgres"),
+        port=int(os.environ.get("PGPORT", "5432")),
+        sslmode=os.environ.get("PGSSLMODE", "prefer"),
+    )
 
 cur = conn.cursor()
 

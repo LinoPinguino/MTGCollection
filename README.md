@@ -53,3 +53,94 @@ How to Implement the Database using Visual Studio Code (Windows and pgAdmin):
     To make sure it worked, go to pgAdmin and refresh the tables. 
     You should see all the tables. Additionally, using the pgAdmin query tool, query the database to see if the values were implemented.
     If you use 'SELECT' for each table (mtg_set, card, printing), the amount of table rows returned should be 3, 744, and 1117, respectively.
+
+---
+
+## Configuring the database via `.env`
+
+Both `database.py` (the loader) and `app.py` (the Flask backend) read connection
+settings from environment variables. They will also auto-load a `.env` file in
+the project root via `python-dotenv`, so you can keep credentials out of the
+shell and out of git.
+
+### 1. Create your `.env`
+
+Copy the template and edit it:
+
+```bash
+cp .env.example .env
+```
+
+`.env` is listed in `.gitignore` — never commit it.
+
+### 2. Pick a connection mode
+
+The scripts check for `DATABASE_URL` first. If it is set, it wins and the
+individual `PG*` variables are ignored.
+
+**Option A — local Postgres (individual vars):**
+
+```env
+PGHOST=localhost
+PGPORT=5432
+PGDATABASE=Scryfall
+PGUSER=postgres
+PGPASSWORD=postgres
+PGSSLMODE=prefer
+```
+
+**Option B — hosted Postgres / Neon (single URL):**
+
+```env
+DATABASE_URL=postgresql://<user>:<password>@<host>/<db>?sslmode=require
+```
+
+For Neon, copy the connection string from the Neon dashboard
+(Project → Connection Details → "Connection string"). It already includes
+`sslmode=require` and the pooler host.
+
+### 3. Install dependencies
+
+```bash
+python3 -m venv .venv
+source .venv/bin/activate          # Windows (Git Bash): source .venv/Scripts/activate
+pip install -r requirements.txt
+```
+
+### 4. Load the schema and seed data
+
+```bash
+python3 database.py
+```
+
+This runs `412DDL.ddl` to create the tables, then inserts rows from
+`mtg_set.csv`, `card.csv`, and `printing.csv`. Expected row counts after a
+clean load: `mtg_set` = 3, `card` = 744, `printing` = 1117.
+
+> Re-running `database.py` against a database that already has data will fail
+> on duplicate primary keys. Drop or truncate the tables first, or run against
+> an empty database.
+
+### 5. Run the app
+
+```bash
+python3 app.py
+```
+
+The Flask backend will use the same `.env` automatically.
+
+## Migrating from local Postgres to Neon
+
+Because `database.py` rebuilds everything from the DDL + CSVs, the migration
+is just "point at Neon and re-run":
+
+1. Create a Neon project and copy its connection string.
+2. Put it in `.env` as `DATABASE_URL=...` (this overrides the `PG*` vars).
+3. Run `python3 database.py`. This creates the schema and loads all card data
+   into Neon.
+4. Run `python3 app.py` to verify the backend connects.
+
+If you ever paste a Neon connection string somewhere public (chat, screenshot,
+commit), rotate the password from the Neon console immediately — the role
+password is the only credential protecting the database.
+

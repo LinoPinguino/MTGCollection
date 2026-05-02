@@ -6,8 +6,11 @@ from functools import wraps
 
 import psycopg
 from psycopg.rows import dict_row
+from dotenv import load_dotenv
 from flask import Flask, jsonify, request, session, send_from_directory
 from werkzeug.security import generate_password_hash, check_password_hash
+
+load_dotenv()
 
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
@@ -21,13 +24,22 @@ app.config.update(
 )
 
 
+DATABASE_URL = os.environ.get("DATABASE_URL")
+
 DB_CONFIG = {
     "host": os.environ.get("PGHOST", "localhost"),
     "dbname": os.environ.get("PGDATABASE", "Scryfall"),
     "user": os.environ.get("PGUSER", "postgres"),
     "password": os.environ.get("PGPASSWORD", "postgres"),
     "port": int(os.environ.get("PGPORT", "5432")),
+    "sslmode": os.environ.get("PGSSLMODE", "prefer"),
 }
+
+
+def get_connection():
+    if DATABASE_URL:
+        return psycopg.connect(DATABASE_URL, row_factory=dict_row)
+    return psycopg.connect(**DB_CONFIG, row_factory=dict_row)
 
 
 def clean_for_json(value):
@@ -53,7 +65,7 @@ def json_response(data, status=200):
 def run_query(sql, params=None, fetch="all", commit=False):
     params = params or []
 
-    conn = psycopg.connect(**DB_CONFIG, row_factory=dict_row)
+    conn = get_connection()
 
     try:
         with conn.cursor() as cur:
