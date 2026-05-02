@@ -1,0 +1,204 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>MTG Collection Tracker</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <header class="site-header">
+    <div>
+      <p class="eyebrow">CSE 412 Team 4</p>
+      <h1>MTG Collection Tracker</h1>
+      <p class="subtitle">Browse imported CSV card data, manage your collection, and build decks.</p>
+    </div>
+
+    <div class="user-panel" aria-label="Current user selector">
+      <label for="currentUser">Current User</label>
+      <select id="currentUser"></select>
+      <button id="refreshUsersBtn" class="secondary">Refresh</button>
+    </div>
+  </header>
+
+  <nav class="tabs" aria-label="Main navigation">
+    <button class="tab active" data-view="cardsView">Cards</button>
+    <button class="tab" data-view="collectionView">Collection</button>
+    <button class="tab" data-view="decksView">My Decks</button>
+    <button class="tab" data-view="publicDecksView">Public Decks</button>
+    <button class="tab" data-view="usersView">Users</button>
+  </nav>
+
+  <main>
+    <aside id="status" class="status hidden" role="status"></aside>
+
+    <section id="cardsView" class="view active">
+      <div class="section-heading">
+        <div>
+          <p class="eyebrow">Card catalog</p>
+          <h2>Search imported cards</h2>
+          <p>Uses rows loaded from <code>card.csv</code>, <code>mtg_set.csv</code>, and <code>printing.csv</code>.</p>
+        </div>
+        <button id="clearFiltersBtn" class="secondary">Clear Filters</button>
+      </div>
+
+      <form id="cardSearchForm" class="filters">
+        <label>
+          Name
+          <input id="nameFilter" name="name" placeholder="Turtle, Sokka, Arsenal..." />
+        </label>
+        <label>
+          Set Code
+          <input id="setFilter" name="set_code" placeholder="tmt, tla..." />
+        </label>
+        <label>
+          Type / Subtype
+          <input id="typeFilter" name="type" placeholder="Creature, Mutant, Instant..." />
+        </label>
+        <label>
+          Max Mana Value
+          <input id="manaFilter" name="max_mana_value" type="number" min="0" step="0.5" placeholder="2" />
+        </label>
+        <label>
+          Rarity
+          <select id="rarityFilter" name="rarity">
+            <option value="">Any rarity</option>
+            <option value="common">Common</option>
+            <option value="uncommon">Uncommon</option>
+            <option value="rare">Rare</option>
+            <option value="mythic">Mythic</option>
+          </select>
+        </label>
+        <button type="submit">Search Cards</button>
+      </form>
+
+      <div class="summary-row">
+        <article class="metric-card">
+          <span id="cardResultCount">0</span>
+          <p>Results</p>
+        </article>
+        <article class="metric-card">
+          <span id="visibleSetCount">0</span>
+          <p>Sets visible</p>
+        </article>
+        <article class="metric-card">
+          <span id="visibleRarityCount">0</span>
+          <p>Rarities visible</p>
+        </article>
+      </div>
+
+      <div id="cardGrid" class="card-grid"></div>
+    </section>
+
+    <section id="collectionView" class="view">
+      <div class="section-heading">
+        <div>
+          <p class="eyebrow">Personal inventory</p>
+          <h2>My Collection</h2>
+          <p>Tracks card printings owned by the selected user.</p>
+        </div>
+        <button id="loadCollectionBtn">Load Collection</button>
+      </div>
+
+      <div class="summary-row">
+        <article class="metric-card">
+          <span id="collectionTotalCards">0</span>
+          <p>Total cards</p>
+        </article>
+        <article class="metric-card">
+          <span id="collectionUniquePrintings">0</span>
+          <p>Unique printings</p>
+        </article>
+      </div>
+
+      <div id="collectionGrid" class="card-grid"></div>
+    </section>
+
+    <section id="decksView" class="view">
+      <div class="section-heading">
+        <div>
+          <p class="eyebrow">Deck builder</p>
+          <h2>My Decks</h2>
+          <p>Create decks, add printings, and inspect basic statistics.</p>
+        </div>
+        <button id="loadDecksBtn">Refresh Decks</button>
+      </div>
+
+      <form id="createDeckForm" class="inline-form">
+        <label>
+          Deck Name
+          <input id="deckName" required placeholder="Turtle Power" />
+        </label>
+        <label>
+          Format
+          <input id="deckFormat" required placeholder="Standard, Commander..." />
+        </label>
+        <button type="submit">Create Deck</button>
+      </form>
+
+      <div class="deck-layout">
+        <div>
+          <h3>Deck List</h3>
+          <div id="deckList" class="deck-list"></div>
+        </div>
+        <div class="deck-detail-panel">
+          <h3 id="deckDetailTitle">Select a deck</h3>
+          <div id="deckDetailMeta" class="muted"></div>
+          <div id="manaCurve" class="mana-curve"></div>
+          <div id="deckCards" class="compact-list"></div>
+        </div>
+      </div>
+    </section>
+
+    <section id="publicDecksView" class="view">
+      <div class="section-heading">
+        <div>
+          <p class="eyebrow">Browse</p>
+          <h2>Public Decks</h2>
+          <p>Shows all decks across users for the project sharing requirement.</p>
+        </div>
+        <button id="loadPublicDecksBtn">Load Public Decks</button>
+      </div>
+
+      <div id="publicDeckList" class="deck-list"></div>
+    </section>
+
+    <section id="usersView" class="view">
+      <div class="section-heading">
+        <div>
+          <p class="eyebrow">Demo account management</p>
+          <h2>Users</h2>
+          <p>This project has no login UI yet, so use this to create and select demo users.</p>
+        </div>
+      </div>
+
+      <form id="registerUserForm" class="inline-form">
+        <label>
+          Username
+          <input id="newUsername" required placeholder="leonardo_fan" />
+        </label>
+        <label>
+          Email
+          <input id="newEmail" type="email" required placeholder="leo@example.com" />
+        </label>
+        <label>
+          Password
+          <input id="newPassword" type="password" required placeholder="demo password" />
+        </label>
+        <button type="submit">Create User</button>
+      </form>
+
+      <div id="userList" class="compact-list"></div>
+    </section>
+  </main>
+
+  <template id="emptyStateTemplate">
+    <div class="empty-state">
+      <h3>No results yet</h3>
+      <p>Try loading this section or adjusting your filters.</p>
+    </div>
+  </template>
+
+  <script src="app.js"></script>
+</body>
+</html>
